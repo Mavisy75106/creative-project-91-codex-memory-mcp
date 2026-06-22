@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Codebase Memory MCP Visualizer</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+--bg:#0a0a0f;--bg2:#12121a;--bg3:#1a1a28;--border:#2a2a3e;
+--text:#e0e0f0;--text2:#8888a8;--accent:#64b5f6;--accent2:#42a5f5;
+--green:#66bb6a;--orange:#ffa726;--red:#ef5350;--purple:#ab47bc;
+--cyan:#26c6da;--yellow:#ffee58;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'SF Mono',Consolas,'Courier New',monospace;font-size:13px}
+#app{display:flex;flex-direction:column;height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+header h1{font-size:15px;font-weight:600;background:linear-gradient(135deg,var(--cyan),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+header .subtitle{font-size:11px;color:var(--text2)}
+.tabs{display:flex;gap:4px}
+.tab{padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:inherit;font-size:12px;transition:all .2s}
+.tab:hover{border-color:var(--accent);color:var(--text)}
+.tab.active{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
+main{flex:1;display:flex;overflow:hidden}
+#canvas-wrap{flex:1;position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#panel{width:320px;background:var(--bg2);border-left:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;transition:width .3s}
+#panel.collapsed{width:0;overflow:hidden}
+.panel-header{padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.panel-content{flex:1;overflow-y:auto;padding:12px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.stat-card{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px}
+.stat-card .label{font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px}
+.stat-card .value{font-size:18px;font-weight:700;margin-top:2px}
+.stat-card .value.cyan{color:var(--cyan)}
+.stat-card .value.green{color:var(--green)}
+.stat-card .value.orange{color:var(--orange)}
+.stat-card .value.purple{color:var(--purple)}
+.section-title{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--text2);margin:16px 0 8px;font-weight:600}
+.memory-item{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:6px;cursor:pointer;transition:all .2s}
+.memory-item:hover{border-color:var(--accent);transform:translateX(2px)}
+.memory-item .mem-path{font-size:11px;color:var(--text);font-weight:600}
+.memory-item .mem-desc{font-size:10px;color:var(--text2);margin-top:2px}
+.memory-item .mem-tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.memory-item .tag{font-size:9px;padding:1px 6px;border-radius:3px;background:var(--accent);color:var(--bg);font-weight:600}
+.memory-item .tag.blue{background:var(--accent)}
+.memory-item .tag.green{background:var(--green);color:var(--bg)}
+.memory-item .tag.orange{background:var(--orange);color:var(--bg)}
+.memory-item .tag.purple{background:var(--purple);color:var(--bg)}
+.query-section{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+.query-label{font-size:11px;color:var(--text2);margin-bottom:6px}
+.query-input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;color:var(--text);font-family:inherit;font-size:12px;outline:none}
+.query-input:focus{border-color:var(--accent)}
+.query-btn{width:100%;margin-top:8px;padding:8px;background:var(--accent);color:var(--bg);border:none;border-radius:6px;font-family:inherit;font-weight:600;font-size:12px;cursor:pointer;transition:all .2s}
+.query-btn:hover{background:var(--accent2);transform:scale(1.02)}
+.query-btn:active{transform:scale(.98)}
+.log-section{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+.log-entry{font-size:10px;padding:4px 8px;margin-bottom:3px;border-left:2px solid var(--border);background:var(--bg);border-radius:0 4px 4px 0;animation:logIn .3s ease}
+.log-entry .time{color:var(--text2)}
+.log-entry.info{border-left-color:var(--cyan)}
+.log-entry.success{border-left-color:var(--green)}
+.log-entry.warn{border-left-color:var(--orange)}
+.log-entry.error{border-left-color:var(--red)}
+@keyframes logIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:translateX(0)}}
+.tooltip{position:absolute;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:11px;pointer-events:none;z-index:100;max-width:240px;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;transition:opacity .15s}
+.tooltip.visible{opacity:1}
+.tooltip .tt-title{font-weight:600;margin-bottom:4px}
+.tooltip .tt-desc{color:var(--text2);line-height:1.4}
+#toggle-panel{background:none;border:1px solid var(--border);color:var(--text2);padding:4px 8px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px}
+#toggle-panel:hover{color:var(--text);border-color:var(--text)}
+@media(max-width:900px){#panel{width:260px}#panel.collapsed{width:0}}
+@media(max-width:700px){#panel{position:absolute;right:0;top:0;bottom:0;z-index:50;width:280px}header{flex-wrap:wrap;gap:8px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<div><h1>Codebase Memory MCP Visualizer</h1><div class="subtitle">Mavisy75106 — Trending: DeusData/codebase-memory-mcp (2,935+ stars today)</div></div>
+<div class="tabs">
+<button class="tab active" data-mode="overview">Overview</button>
+<button class="tab" data-mode="tree">Code Tree</button>
+<button class="tab" data-mode="memory">Memory Blocks</button>
+<button class="tab" data-mode="query">Agent Query</button>
+</div>
+<div><button id="toggle-panel">⚙ Panel</button></div>
+</header>
+<main>
+<div id="canvas-wrap"><canvas id="c"></canvas><div class="tooltip" id="tooltip"></div></div>
+<div id="panel">
+<div class="panel-header"><span id="panel-title">Dashboard</span><span id="panel-badge"></span></div>
+<div class="panel-content" id="panel-content"></div>
+</div>
+</main>
+</div>
+<script>
+// ===== Seeded PRNG =====
+class Rng{constructor(s){this.s=s}next(){this.s=(this.s*1664525+1013904223)&0x7fffffff;return this.s/0x7fffffff}
+nextInt(a,b){return Math.floor(this.next()*(b-a+1))+a}
+pick(arr){return arr[this.nextInt(0,arr.length-1)]}
+shuffle(a){let b=[...a];for(let i=b.length-1;i>0;i--){let j=this.nextInt(0,i);[b[i],b[j]]=[b[j],b[i]]}return b}}
+const rng=new Rng(42);
+
+// ===== Canvas Setup =====
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+let W,H;
+function resize(){const wrap=document.getElementById('canvas-wrap');W=canvas.width=wrap.clientWidth;H=canvas.height=wrap.clientHeight}
+resize();window.addEventListener('resize',resize);
+
+// ===== State =====
+let currentMode='overview';
+let time=0;
+let panelCollapsed=false;
+let particles=[];
+let hoveredNode=null;
+let mouseX=0,mouseY=0;
+let queryLog=[];
+let agentQueryActive=false;
+let queryProgress=0;
+let queryTokens=[];
+let searchQuery='';
+const MEMORIES=[
+{path:'src/core/engine.ts',desc:'Core execution engine with async pipeline',tags:['core','async'],importance:0.95},
+{path:'src/core/memory.ts',desc:'MCP memory protocol implementation',tags:['mcp','protocol'],importance:0.92},
+{path:'src/index.ts',desc:'Main entry point and CLI setup',tags:['entry'],importance:0.7},
+{path:'src/parser/types.ts',desc:'TypeScript AST type definitions',tags:['types','parser'],importance:0.85},
+{path:'src/parser/analyzer.ts',desc:'Semantic code analysis and indexing',tags:['parser','analysis'],importance:0.88},
+{path:'src/storage/bloom.ts',desc:'Bloom filter for fast membership checks',tags:['storage','bloom'],importance:0.78},
+{path:'src/storage/vector.ts',desc:'Semantic vector store with FAISS',tags:['storage','vector'],importance:0.9},
+{path:'src/api/routes.ts',desc:'REST API endpoints for memory queries',tags:['api','routes'],importance:0.72},
+{path:'src/agent/tools.ts',desc:'MCP tool definitions for agent integration',tags:['agent','tools'],importance:0.87},
+{path:'src/agent/context.ts',desc:'Context window management for LLM',tags:['agent','context'],importance:0.83},
+{path:'tests/test_memory.ts',desc:'Memory protocol unit tests',tags:['test'],importance:0.5},
+{path:'tests/test_agent.ts',desc:'Agent tool integration tests',tags:['test'],importance:0.45},
+];
+
+const TREE_NODES=[
+{id:'root',label:'📁 codebase',x:0,y:0,depth:0,children:['src','tests','docs','node_modules']},
+{id:'src',label:'📁 src',depth:1,children:['engine','memory','index','parser','storage','api','agent']},
+{id:'tests',label:'📁 tests',depth:1,children:['test_memory','test_agent']},
+{id:'docs',label:'📁 docs',depth:1,children:['api.md','architecture.md']},
+{id:'engine',label:'📂 engine',depth:2,children:[]},
+{id:'memory',label:'📂 memory',depth:2,children:[]},
+{id:'index',label:'📄 index.ts',depth:2,children:[]},
+{id:'parser',label:'📂 parser',depth:2,children:['types','analyzer']},
+{id:'storage',label:'📂 storage',depth:2,children:['bloom','vector']},
+{id:'api',label:'📂 api',depth:2,children:[]},
+{id:'agent',label:'📂 agent',depth:2,children:['tools','context']},
+];
+
+// ===== Particle System =====
+function spawnParticle(x,y,color,type){
+  particles.push({x,y,vx:0,vy:0,life:1,maxLife:1,decay:0.005+Math.random()*0.01,color,type,size:2+Math.random()*3})
+}
+function updateParticles(){
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.x+=p.vx;p.y+=p.vy;
+    if(p.type==='flow'){
+      p.vx*=.99;p.vy*=.99;
+    }
+    if(p.type==='burst'){
+      p.vx*=.97;p.vy*=.97;
+    }
+    p.life-=p.decay;
+    if(p.life<=0)particles.splice(i,1);
+  }
+}
+function drawParticles(){
+  for(const p of particles){
+    const a=Math.max(0,p.life);
+    ctx.globalAlpha=a*0.8;
+    ctx.fillStyle=p.color;
+    if(p.type==='flow'){
+      ctx.beginPath();ctx.arc(p.x,p.y,p.size*a,0,Math.PI*2);ctx.fill();
+      // trail
+      ctx.globalAlpha=a*0.3;
+      ctx.beginPath();ctx.arc(p.x-p.vx*3,p.y-p.vy*3,p.size*a*0.5,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
+}
+
+// ===== Drawing Helpers =====
+function oklch(l,c,h){return`oklch(${l}% ${c} ${h})`}
+function drawGrid(){
+  ctx.strokeStyle='rgba(42,42,62,0.3)';ctx.lineWidth=0.5;
+  const gap=40;
+  for(let x=0;x<W;x+=gap){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=0;y<H;y+=gap){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+}
+
+// ===== Overview Mode =====
+function drawOverview(){
+  drawGrid();
+  const cx=W/2,cy=H/2;
+  const t=time*0.01;
+
+  // Central MCP Hub
+  const hubR=60+Math.sin(t*2)*3;
+  const hubGrad=ctx.createRadialGradient(cx,cy,0,cx,cy,hubR);
+  hubGrad.addColorStop(0,oklch(70,0.2,190));hubGrad.addColorStop(1,oklch(30,0.15,190));
+  ctx.beginPath();ctx.arc(cx,cy,hubR,0,Math.PI*2);ctx.fillStyle=hubGrad;ctx.fill();
+  ctx.strokeStyle=oklch(60,0.3,190);ctx.lineWidth=2;ctx.stroke();
+
+  // Hub glow
+  ctx.globalAlpha=0.15+Math.sin(t*3)*0.05;
+  ctx.beginPath();ctx.arc(cx,cy,hubR+15,0,Math.PI*2);
+  ctx.fillStyle=oklch(50,0.3,190);ctx.fill();ctx.globalAlpha=1;
+
+  // Hub label
+  ctx.fillStyle='#fff';ctx.font='bold 14px SF Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('MCP',cx,cy-4);ctx.font='10px SF Mono,monospace';ctx.fillText('Hub',cx,cy+10);
+
+  // Orbiting nodes: Codebase, Memory Store, Agent, Tools, Protocol
+  const orbitals=[
+    {label:'📁\nCodebase',angle:-Math.PI/2,radius:180,color:oklch(60,0.2,120),importance:0.9},
+    {label:'💾\nMemory\nStore',angle:Math.PI/6,radius:180,color:oklch(60,0.2,170),importance:0.85},
+    {label:'🤖\nCoding\nAgent',angle:Math.PI*5/6,radius:180,color:oklch(60,0.2,280),importance:0.9},
+    {label:'🔧\nMCP\nTools',angle:-Math.PI/6,radius:180,color:oklch(60,0.2,50),importance:0.8},
+    {label:'📡\nProtocol\nLayer',angle:-Math.PI*2/3,radius:180,color:oklch(60,0.2,200),importance:0.85},
+  ];
+
+  for(const node of orbitals){
+    const a=node.angle+t*0.3;
+    const nx=cx+Math.cos(a)*node.radius;
+    const ny=cy+Math.sin(a)*node.radius;
+
+    // Connection line
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(nx,ny);
+    ctx.strokeStyle=node.color.replace(')','0.3)').replace('oklch','oklch(50,');
+    ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.stroke();ctx.setLineDash([]);
+
+    // Flow particles on connection
+    const flowT=(time*0.02)%1;
+    const fx=cx+(nx-cx)*flowT;
+    const fy=cy+(ny-cy)*flowT;
+    ctx.globalAlpha=0.8;ctx.fillStyle=node.color;
+    ctx.beginPath();ctx.arc(fx,fy,3,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+
+    // Node body
+    const nodeR=35+node.importance*5;
+    const grad=ctx.createRadialGradient(nx,ny,0,nx,ny,nodeR);
+    grad.addColorStop(0,node.color);grad.addColorStop(1,'rgba(10,10,15,0.9)');
+    ctx.beginPath();ctx.arc(nx,ny,nodeR,0,Math.PI*2);
+    ctx.fillStyle=grad;ctx.fill();
+    ctx.strokeStyle=node.color;ctx.lineWidth=1.5;ctx.stroke();
+
+    // Node label
+    ctx.fillStyle='#fff';ctx.font='10px SF Mono,monospace';ctx.textAlign='center';
+    const lines=node.label.split('\n');
+    lines.forEach((line,i)=>{ctx.fillText(line,nx,ny-8+i*12)});
+
+    // Hover detection
+    const dx=mouseX-nx,dy=mouseY-ny;
+    if(dx*dx+dy*dy<nodeR*nodeR){
+      hoveredNode=node;
+      showTooltip(nx,ny,node.label.replace('\n',' '),`Importance: ${Math.round(node.importance*100)}%`);
+    }
+  }
+
+  // Memory block indicators orbiting the hub
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6+time*0.05;
+    const r=120+Math.sin(time*0.03+i)*10;
+    const mx=cx+Math.cos(a)*r;
+    const my=cy+Math.sin(a)*r;
+    const mem=MEMORIES[i%MEMORIES.length];
+    const hue=mem.tags.includes('storage')?170:mem.tags.includes('agent')?280:mem.tags.includes('parser')?120:50;
+    const col=oklch(60,0.15,hue);
+    ctx.fillStyle=col;ctx.globalAlpha=0.6;
+    ctx.fillRect(mx-4,my-4,8,8);
+    ctx.globalAlpha=1;
+  }
+
+  // Bottom stats bar
+  const stats=[
+    {label:'Files Indexed',value:MEMORIES.length,color:oklch(60,0.2,170)},
+    {label:'MCP Tools',value:'7',color:oklch(60,0.2,280)},
+    {label:'Vectors',value:'24.8K',color:oklch(60,0.2,120)},
+    {label:'Latency',value:'12ms',color:oklch(60,0.2,50)},
+  ];
+  const barY=H-50;
+  ctx.fillStyle='rgba(10,10,15,0.8)';ctx.fillRect(0,barY-10,W,60);
+  ctx.strokeStyle='rgba(42,42,62,0.5)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(0,barY-10);ctx.lineTo(W,barY-10);ctx.stroke();
+
+  stats.forEach((s,i)=>{
+    const sx=60+i*200;
+    ctx.fillStyle='rgba(42,42,62,0.5)';ctx.font='9px SF Mono,monospace';ctx.textAlign='left';
+    ctx.fillText(s.label.toUpperCase(),sx,barY+6);
+    ctx.fillStyle=s.color;ctx.font='bold 14px SF Mono,monospace';
+    ctx.fillText(s.value,sx,barY+24);
+  });
+}
+
+// ===== Code Tree Mode =====
+function drawTreeMode(){
+  drawGrid();
+  const t=time*0.01;
+  const treeCx=W*0.3;
+  const treeCy=H*0.4;
+  const scale=1.4;
+
+  // Render tree layout
+  const positions={};
+  function layoutTree(nodeId,parentX,parentY,depth,maxDepth){
+    const node=TREE_NODES.find(n=>n.id===nodeId);
+    if(!node)return;
+    const x=parentX+depth*120*scale;
+    const y=parentY+Math.sin(depth*Math.PI/3+time*0.005)*20;
+    positions[nodeId]={x,y,node};
+    if(depth<maxDepth){
+      const childX=x+120*scale;
+      const childSpread=Math.min(120,200/(maxDepth-depth));
+      let childY=y-(node.children.length-1)*childSpread*0.5*scale;
+      for(const childId of node.children){
+        layoutTree(childId,childX,childY,depth+1,maxDepth);
+        childY+=childSpread*scale;
+      }
+    }
+  }
+  layoutTree('root',treeCx,treeCy,0,3);
+
+  // Draw connections
+  for(const[id,pos]of Object.entries(positions)){
+    const child=pos.node.children||[];
+    for(const cid of child){
+      const cp=positions[cid];
+      if(cp){
+        ctx.beginPath();
+        ctx.moveTo(pos.x,pos.y);ctx.lineTo(cp.x,cp.y);
+        ctx.strokeStyle='rgba(100,181,246,0.2)';ctx.lineWidth=1;ctx.stroke();
+      }
+    }
+  }
+
+  // Draw nodes
+  for(const[id,pos]of Object.entries(positions)){
+    const n=pos.node;
+    const x=pos.x,y=pos.y;
+    const pulse=Math.sin(time*0.05+parseInt(id.charCodeAt(0)))>0.8;
+    const r=n.depth===0?22:n.depth===1?18:14;
+
+    // Glow for important nodes
+    if(pulse){
+      ctx.globalAlpha=0.2;
+      ctx.beginPath();ctx.arc(x,y,r+8,0,Math.PI*2);
+      ctx.fillStyle='rgba(100,181,246,0.3)';ctx.fill();
+      ctx.globalAlpha=1;
+    }
+
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=n.depth===0?'rgba(38,198,218,0.3)':n.depth===1?'rgba(100,181,246,0.2)':'rgba(26,26,40,0.5)';
+    ctx.fill();
+    ctx.strokeStyle=n.depth===0?oklch(60,0.2,190):n.depth===1?oklch(50,0.15,190):oklch(40,0.1,190);
+    ctx.lineWidth=1;ctx.stroke();
+
+    // Label
+    ctx.fillStyle='#fff';ctx.font='10px SF Mono,monospace';ctx.textAlign='center';
+    ctx.fillText(n.label,x,y+3);
+
+    // Hover
+    const dx=mouseX-x,dy=mouseY-y;
+    if(dx*dx+dy*dy<(r+5)*(r+5)){
+      hoveredNode=n;
+      showTooltip(x,y,n.label,'Depth: '+n.depth+' | Children: '+(n.children?n.children.length:0));
+    }
+  }
+
+  // Right side: Memory Index Panel
+  const px=W*0.65;
+  ctx.fillStyle='rgba(10,10,15,0.7)';
+  ctx.fillRect(px,20,W*0.3,H-40);
+  ctx.strokeStyle='rgba(42,42,62,0.5)';ctx.lineWidth=1;
+  ctx.strokeRect(px,20,W*0.3,H-40);
+
+  ctx.fillStyle='#fff';ctx.font='bold 13px SF Mono,monospace';ctx.textAlign='left';
+  ctx.fillText('📋 Memory Index',px+15,45);
+  ctx.font='10px SF Mono,monospace';ctx.fillStyle='var(--text2)';
+  ctx.fillText('Semantic embeddings from codebase',px+15,60);
+
+  // Memory items
+  MEMORIES.forEach((mem,i)=>{
+    const my=80+i*55;
+    const pulse=Math.sin(time*0.03+i*0.7)>0.6;
+    const hue=mem.tags.includes('storage')?170:mem.tags.includes('agent')?280:mem.tags.includes('parser')?120:50;
+    const col=oklch(60,0.15,hue);
+
+    ctx.fillStyle=pulse?col.replace(')','0.15)').replace('oklch','oklch(70,'):oklch(15,0.05,0);
+    ctx.fillRect(px+10,my,W*0.3-20,48);
+    ctx.strokeStyle=pulse?col:'rgba(42,42,62,0.3)';ctx.lineWidth=1;
+    ctx.strokeRect(px+10,my,W*0.3-20,48);
+
+    ctx.fillStyle='#fff';ctx.font='bold 10px SF Mono,monospace';
+    ctx.fillText(mem.path,px+15,my+15);
+    ctx.fillStyle=oklch(60,0.1,0);ctx.font='9px SF Mono,monospace';
+    ctx.fillText(mem.desc.substring(0,40)+'...',px+15,my+30);
+
+    // Importance bar
+    const barW=W*0.3-50;
+    ctx.fillStyle='rgba(42,42,62,0.3)';
+    ctx.fillRect(px+15,my+35,barW,6);
+    ctx.fillStyle=col;
+    ctx.fillRect(px+15,my+35,barW*mem.importance,6);
+  });
+}
+
+// ===== Memory Blocks Mode =====
+function drawMemoryBlocks(){
+  drawGrid();
+  const t=time*0.01;
+
+  // Grid of memory blocks
+  const cols=6;
+  const rows=2;
+  const bw=(W-80)/cols-10;
+  const bh=(H-160)/rows-10;
+
+  MEMORIES.forEach((mem,i)=>{
+    const col=i%cols;
+    const row=Math.floor(i/cols);
+    const bx=40+col*(bw+10);
+    const by=80+row*(bh+10);
+    const pulse=Math.sin(time*0.02+i*1.1)>0.5;
+
+    // Block background
+    const hue=mem.tags.includes('storage')?170:mem.tags.includes('agent')?280:mem.tags.includes('parser')?120:50;
+    const grad=ctx.createLinearGradient(bx,by,bx+bw,by+bh);
+    grad.addColorStop(0,oklch(15,0.05,hue));grad.addColorStop(1,oklch(10,0.03,0));
+    ctx.fillStyle=grad;
+    ctx.beginPath();ctx.roundRect(bx,by,bw,bh,8);ctx.fill();
+
+    // Border
+    ctx.strokeStyle=pulse?oklch(60,0.2,hue):oklch(30,0.1,hue);
+    ctx.lineWidth=pulse?2:1;
+    ctx.beginPath();ctx.roundRect(bx,by,bw,bh,8);ctx.stroke();
+
+    // Bloom filter indicator
+    if(mem.tags.includes('bloom')){
+      ctx.fillStyle=oklch(60,0.2,170);ctx.font='9px SF Mono,monospace';ctx.textAlign='left';
+      ctx.fillText('BLOOM FILTER ACTIVE',bx+10,by+15);
+      // Bit grid
+      for(let bi=0;bi<16;bi++){
+        const bx2=bx+10+bi*18;
+        const by2=by+22;
+        const bit=Math.sin(time*0.1+bi*1.7+i)>0;
+        ctx.fillStyle=bit?oklch(60,0.2,170):oklch(30,0.05,170);
+        ctx.fillRect(bx2,by2,12,12);
+      }
+    }
+
+    // Vector index indicator
+    if(mem.tags.includes('vector')){
+      ctx.fillStyle=oklch(60,0.2,280);ctx.font='9px SF Mono,monospace';ctx.textAlign='left';
+      ctx.fillText('VECTOR INDEX',bx+10,by+15);
+      // Mini vector plot
+      for(let vi=0;vi<20;vi++){
+        const vx=bx+10+vi*3;
+        const vy2=by+30+Math.sin(vi*0.5+time*0.05+i)*15;
+        ctx.fillStyle=oklch(60,0.15,280);
+        ctx.fillRect(vx,vy2,2,4);
+      }
+    }
+
+    // File info
+    ctx.fillStyle='#fff';ctx.font='bold 11px SF Mono,monospace';ctx.textAlign='left';
+    ctx.fillText(mem.path,bx+10,by+bh-40);
+    ctx.fillStyle=oklch(60,0.1,0);ctx.font='9px SF Mono,monospace';
+    ctx.fillText(mem.desc,bx+10,by+bh-24);
+
+    // Importance meter
+    const meterW=bw-20;
+    ctx.fillStyle='rgba(42,42,62,0.3)';
+    ctx.fillRect(bx+10,by+bh-16,meterW,5);
+    ctx.fillStyle=oklch(60,0.2,hue);
+    ctx.fillRect(bx+10,by+bh-16,meterW*mem.importance,5);
+
+    // Hover
+    if(mouseX>bx&&mouseX<bx+bw&&mouseY>by&&mouseY<by+bh){
+      hoveredNode=mem;
+      showTooltip(bx+bw/2,by,mem.path,mem.desc+'\nImportance: '+Math.round(mem.importance*100)+'%');
+    }
+  });
+
+  // Connection lines between related memories
+  ctx.strokeStyle='rgba(100,181,246,0.1)';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+  for(let i=0;i<MEMORIES.length-1;i++){
+    const ci=i%cols,cr=Math.floor(i/cols);
+    const ni=(i+1)%cols,nr=Math.floor((i+1)/cols);
+    const x1=40+ci*(bw+10)+bw/2,y1=80+cr*(bh+10)+bh/2;
+    const x2=40+ni*(bw+10)+bw/2,y2=80+nr*(bh+10)+bh/2;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+// ===== Agent Query Mode =====
+function drawQueryMode(){
+  drawGrid();
+  const t=time*0.01;
+  const cx=W/2,cy=H/2;
+
+  // Agent node (left)
+  const ax=120,ay=cy;
+  const agentR=40;
+  const agGrad=ctx.createRadialGradient(ax,ay,0,ax,ay,agentR);
+  agGrad.addColorStop(0,oklch(60,0.2,280));agGrad.addColorStop(1,'rgba(10,10,15,0.9)');
+  ctx.beginPath();ctx.arc(ax,ay,agentR,0,Math.PI*2);ctx.fillStyle=agGrad;ctx.fill();
+  ctx.strokeStyle=oklch(60,0.2,280);ctx.lineWidth=2;ctx.stroke();
+
+  ctx.fillStyle='#fff';ctx.font='bold 12px SF Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('🤖',ax,ay-5);
+  ctx.font='10px SF Mono,monospace';ctx.fillText('Agent',ax,ay+12);
+
+  // MCP Hub (center)
+  const mhR=50;
+  const mhGrad=ctx.createRadialGradient(cx,cy,0,cx,cy,mhR);
+  mhGrad.addColorStop(0,oklch(60,0.2,190));mhGrad.addColorStop(1,'rgba(10,10,15,0.9)');
+  ctx.beginPath();ctx.arc(cx,cy,mhR,0,Math.PI*2);ctx.fillStyle=mhGrad;ctx.fill();
+  ctx.strokeStyle=oklch(60,0.2,190);ctx.lineWidth=2;ctx.stroke();
+
+  // Pulse ring
+  const pulseR=mhR+Math.sin(time*0.05)*10+10;
+  ctx.globalAlpha=0.15;ctx.beginPath();ctx.arc(cx,cy,pulseR,0,Math.PI*2);
+  ctx.fillStyle=oklch(50,0.2,190);ctx.fill();ctx.globalAlpha=1;
+
+  ctx.fillStyle='#fff';ctx.font='bold 12px SF Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('MCP',cx,cy-5);
+  ctx.font='9px SF Mono,monospace';ctx.fillText('Protocol',cx,cy+8);
+
+  // Memory Store (right)
+  const mx=W-120,my=cy;
+  const memR=40;
+  const memGrad=ctx.createRadialGradient(mx,my,0,mx,my,memR);
+  memGrad.addColorStop(0,oklch(60,0.2,170));memGrad.addColorStop(1,'rgba(10,10,15,0.9)');
+  ctx.beginPath();ctx.arc(mx,my,memR,0,Math.PI*2);ctx.fillStyle=memGrad;ctx.fill();
+  ctx.strokeStyle=oklch(60,0.2,170);ctx.lineWidth=2;ctx.stroke();
+
+  ctx.fillStyle='#fff';ctx.font='bold 12px SF Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('💾',mx,my-5);
+  ctx.font='10px SF Mono,monospace';ctx.fillText('Memory',mx,my+12);
+
+  // Connection: Agent → MCP
+  ctx.beginPath();ctx.moveTo(ax+agentR,ay);ctx.lineTo(cx-mhR,cy);
+  ctx.strokeStyle=oklch(50,0.15,280);ctx.lineWidth=2;ctx.stroke();
+
+  // Connection: MCP → Memory
+  ctx.beginPath();ctx.moveTo(cx+mhR,cy);ctx.lineTo(mx-memR,my);
+  ctx.strokeStyle=oklch(50,0.15,170);ctx.lineWidth=2;ctx.stroke();
+
+  // Flow particles
+  const flowSpeed=0.02;
+  const flowT=(time*flowSpeed)%1;
+
+  // Agent→MCP particles
+  const fx1=ax+agentR+(cx-mhR-ax-agentR)*flowT;
+  const fy1=ay+(cy-ay)*flowT;
+  ctx.fillStyle=oklch(60,0.2,280);
+  ctx.beginPath();ctx.arc(fx1,fy1,4,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=0.4;ctx.beginPath();ctx.arc(fx1-flowSpeed*10*20,fy1-flowSpeed*10*20,2,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+
+  // MCP→Memory particles
+  const fx2=cx+mhR+(mx-memR-cx-mhR)*flowT;
+  const fy2=cy+(my-cy)*flowT;
+  ctx.fillStyle=oklch(60,0.2,170);
+  ctx.beginPath();ctx.arc(fx2,fy2,4,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=0.4;ctx.beginPath();ctx.arc(fx2-flowSpeed*10*20,fy2-flowSpeed*10*20,2,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+
+  // Query visualization
+  if(agentQueryActive){
+    queryProgress=Math.min(1,queryProgress+0.02);
+    const progressRingR=60;
+    ctx.beginPath();ctx.arc(cx,cy,mhR+20,0,Math.PI*2);
+    ctx.strokeStyle='rgba(42,42,62,0.5)';ctx.lineWidth=3;ctx.stroke();
+
+    ctx.beginPath();ctx.arc(cx,cy,mhR+20,-Math.PI/2,-Math.PI/2+queryProgress*Math.PI*2);
+    ctx.strokeStyle=oklch(60,0.3,190);ctx.lineWidth=3;ctx.stroke();
+
+    ctx.fillStyle='#fff';ctx.font='bold 14px SF Mono,monospace';ctx.textAlign='center';
+    ctx.fillText(Math.round(queryProgress*100)+'%',cx,cy+mhR+40);
+
+    // Token visualization during query
+    const tokenCount=Math.floor(queryProgress*searchQuery.length);
+    for(let ti=0;ti<tokenCount&&ti<20;ti++){
+      const angle=ti*Math.PI*2/20+time*0.02;
+      const tr=mhR+30+Math.sin(time*0.05)*5;
+      const tx2=cx+Math.cos(angle)*tr;
+      const ty2=cy+Math.sin(angle)*tr;
+      ctx.fillStyle=oklch(60,0.2,200);
+      ctx.font='9px SF Mono,monospace';ctx.textAlign='center';
+      ctx.fillText(searchQuery[ti],tx2,ty2+3);
+    }
+  }
+
+  // Labels
+  ctx.fillStyle=oklch(50,0.1,0);ctx.font='9px SF Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('tool_call()',cx,ay-30);
+  ctx.fillText('memory_result()',cx,ay+45);
+
+  // Spawn particles at query points
+  if(Math.random()<0.1){
+    spawnParticle(cx,cy,oklch(60,0.3,190),'burst');
+  }
+  drawParticles();
+}
+
+// ===== Tooltip =====
+const tooltipEl=document.getElementById('tooltip');
+function showTooltip(x,y,title,desc){
+  tooltipEl.innerHTML=`<div class="tt-title">${title}</div><div class="tt-desc">${desc}</div>`;
+  tooltipEl.style.left=Math.min(x+15,W-250)+'px';
+  tooltipEl.style.top=Math.min(y+15,H-80)+'px';
+  tooltipEl.classList.add('visible');
+}
+function hideTooltip(){tooltipEl.classList.remove('visible')}
+
+// ===== Panel Content =====
+function updatePanel(){
+  const titleEl=document.getElementById('panel-title');
+  const contentEl=document.getElementById('panel-content');
+
+  switch(currentMode){
+    case 'overview':
+      titleEl.textContent='📊 Dashboard';
+      contentEl.innerHTML=`
+        <div class="stat-grid">
+          <div class="stat-card"><div class="label">Codebase Size</div><div class="value cyan">${MEMORIES.length} files</div></div>
+          <div class="stat-card"><div class="label">MCP Tools</div><div class="value purple">7 active</div></div>
+          <div class="stat-card"><div class="label">Vector DB</div><div class="value green">24.8K vecs</div></div>
+          <div class="stat-card"><div class="label">Avg Latency</div><div class="value orange">12ms</div></div>
+        </div>
+        <div class="section-title">Memory Index</div>
+        ${MEMORIES.map(m=>`<div class="memory-item">
+          <div class="mem-path">${m.path}</div>
+          <div class="mem-desc">${m.desc}</div>
+          <div class="mem-tags">${m.tags.map((t,i)=>`<span class="tag ${['blue','green','orange','purple'][i%4]}">${t}</span>`).join('')}</div>
+        </div>`).join('')}
+      `;
+      break;
+    case 'tree':
+      titleEl.textContent='🌳 Code Tree';
+      contentEl.innerHTML=`
+        <div class="stat-grid">
+          <div class="stat-card"><div class="label">Total Nodes</div><div class="value cyan">${TREE_NODES.length}</div></div>
+          <div class="stat-card"><div class="label">Max Depth</div><div class="value green">3</div></div>
+          <div class="stat-card"><div class="label">Files</div><div class="value purple">4</div></div>
+          <div class="stat-card"><div class="label">Dirs</div><div class="value orange">7</div></div>
+        </div>
+        <div class="section-title">Tree Structure</div>
+        <div style="font-size:11px;line-height:1.8;color:var(--text2)">
+        ${TREE_NODES.map(n=>'<span style="color:var(--cyan)">${'  '.repeat(n.depth)}${n.label}</span><br>').join('')}
+        </div>
+        <div class="section-title">Importance Legend</div>
+        <div style="font-size:10px;color:var(--text2);line-height:1.6">
+        🟦 High (>0.85) — Core engine, memory, parser<br>
+        🟨 Medium (0.6-0.85) — Storage, API, agent<br>
+        🟩 Low (<0.6) — Tests, utilities
+        </div>
+      `;
+      break;
+    case 'memory':
+      titleEl.textContent='💾 Memory Blocks';
+      contentEl.innerHTML=`
+        <div class="stat-grid">
+          <div class="stat-card"><div class="label">Indexed Files</div><div class="value cyan">${MEMORIES.length}</div></div>
+          <div class="stat-card"><div class="label">Vector Dim</div><div class="value green">1536</div></div>
+          <div class="stat-card"><div class="label">Bloom Filter</div><div class="value purple">1024 bits</div></div>
+          <div class="stat-card"><div class="label">Search Speed</div><div class="value orange">~1ms</div></div>
+        </div>
+        <div class="section-title">Storage Architecture</div>
+        <div style="font-size:10px;color:var(--text2);line-height:1.8">
+        <b style="color:var(--cyan)">1. Semantic Parser</b> — Extract types, functions, classes<br>
+        <b style="color:var(--green)">2. Bloom Filter</b> — Fast negative checks<br>
+        <b style="color:var(--purple)">3. Vector Store</b> — FAISS-based similarity search<br>
+        <b style="color:var(--orange)">4. Cache Layer</b> — LRU for frequent queries
+        </div>
+      `;
+      break;
+    case 'query':
+      titleEl.textContent='🔍 Agent Query';
+      contentEl.innerHTML=`
+        <div class="stat-grid">
+          <div class="stat-card"><div class="label">Query Mode</div><div class="value cyan">${agentQueryActive?'ACTIVE':'IDLE'}</div></div>
+          <div class="stat-card"><div class="label">Progress</div><div class="value green">${agentQueryActive?Math.round(queryProgress*100)+'%':'—'}</div></div>
+          <div class="stat-card"><div class="label">Tokens Found</div><div class="value purple">${queryProgress>0?Math.floor(queryProgress*searchQuery.length):0}</div></div>
+          <div class="stat-card"><div class="label">Memory Hits</div><div class="value orange">${Math.floor(queryProgress*MEMORIES.length)}</div></div>
+        </div>
+        <div class="query-section">
+          <div class="query-label">Agent Query Input</div>
+          <input class="query-input" id="query-input" placeholder="What should the agent search for?" value="">
+          <button class="query-btn" id="query-btn">🔍 Execute Query</button>
+        </div>
+        <div class="log-section">
+          <div class="section-title">Query Log</div>
+          ${queryLog.map(l=>`<div class="log-entry ${l.type}"><span class="time">[${l.time}]</span> ${l.msg}</div>`).join('')}
+        </div>
+      `;
+
+      // Bind query button
+      setTimeout(()=>{
+        const btn=document.getElementById('query-btn');
+        const inp=document.getElementById('query-input');
+        if(btn)btn.onclick=()=>{
+          const q=inp.value.trim();
+          if(!q)return;
+          searchQuery=q;
+          agentQueryActive=true;
+          queryProgress=0;
+          addLog('info',`Agent initiated query: "${q}"`);
+          addLog('success',`Parsing query into ${Math.floor(q.length/2)} tokens...`);
+          setTimeout(()=>{
+            addLog('success',`MCP protocol handshake established`);
+            addLog('info',`Searching vector DB for semantic matches...`);
+            setTimeout(()=>{
+              addLog('success',`Found ${Math.floor(Math.random()*5)+3} relevant code blocks`);
+              addLog('warn',`Cross-referencing bloom filter...`);
+              addLog('success',`Memory response ready`);
+            },800);
+          },500);
+        };
+      },50);
+      break;
+  }
+}
+
+function addLog(type,msg){
+  const now=new Date();
+  const ts=now.toTimeString().split(' ')[0];
+  queryLog.unshift({type,msg,time:ts});
+  if(queryLog.length>50)queryLog.pop();
+}
+
+// ===== Event Listeners =====
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    currentMode=tab.dataset.mode;
+    updatePanel();
+  });
+});
+
+document.getElementById('toggle-panel').addEventListener('click',()=>{
+  panelCollapsed=!panelCollapsed;
+  document.getElementById('panel').classList.toggle('collapsed',panelCollapsed);
+  setTimeout(resize,350);
+});
+
+canvas.addEventListener('mousemove',e=>{
+  const rect=canvas.getBoundingClientRect();
+  mouseX=e.clientX-rect.left;
+  mouseY=e.clientY-rect.top;
+});
+canvas.addEventListener('mouseleave',()=>{hoveredNode=null;hideTooltip()});
+canvas.addEventListener('touchmove',e=>{
+  const t=e.touches[0];
+  const rect=canvas.getBoundingClientRect();
+  mouseX=t.clientX-rect.left;
+  mouseY=t.clientY-rect.top;
+},{passive:true});
+canvas.addEventListener('touchend',()=>{hoveredNode=null;hideTooltip()});
+
+// ===== Main Loop =====
+let lastPanelUpdate=0;
+function animate(ts){
+  time=ts;
+  ctx.fillStyle='#0a0a0f';ctx.fillRect(0,0,W,H);
+
+  switch(currentMode){
+    case 'overview':drawOverview();break;
+    case 'tree':drawTreeMode();break;
+    case 'memory':drawMemoryBlocks();break;
+    case 'query':drawQueryMode();break;
+  }
+
+  updateParticles();
+  drawParticles();
+
+  // Update panel periodically
+  if(ts-lastPanelUpdate>500){
+    updatePanel();
+    lastPanelUpdate=ts;
+  }
+
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+updatePanel();
+</script>
+</body>
+</html>
